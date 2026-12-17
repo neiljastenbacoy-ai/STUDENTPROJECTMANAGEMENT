@@ -22,7 +22,7 @@ type SidebarGroup = { label: string; items: SidebarItem[] };
   standalone: true,
   imports: [CommonModule, FormsModule, RouterOutlet, RouterLink, RouterLinkActive],
   template: `
-    <div class="shell">
+    <div class="shell" (click)="closeNotificationsOnOutside($event)" (keydown.escape)="notificationsOpen.set(false)">
       <button class="mobile-menu" type="button" (click)="mobileMenu.set(!mobileMenu())" [attr.aria-expanded]="mobileMenu()">☰</button>
 
       @if (mobileMenu()) {
@@ -48,7 +48,7 @@ type SidebarGroup = { label: string; items: SidebarItem[] };
                 @for (item of group.items; track item.label) {
                   @if (item.action === 'notifications') {
                     <button class="nav-link" type="button" [class.active]="notificationsOpen()"
-                      [attr.aria-pressed]="notificationsOpen()" (click)="toggleNotifications(); mobileMenu.set(false)">
+                      [attr.aria-pressed]="notificationsOpen()" (click)="toggleNotifications(); mobileMenu.set(false); $event.stopPropagation()">
                       <span class="icon">{{ item.icon }}</span><span class="nav-text">{{ item.label }}</span>
                     </button>
                   } @else {
@@ -123,37 +123,64 @@ type SidebarGroup = { label: string; items: SidebarItem[] };
 
           <div class="top-actions">
             <span class="clock" aria-hidden="true">{{ today }}</span>
-            <button class="icon-btn" title="Notifications" aria-label="Notifications" (click)="toggleNotifications()">
-              <span class="bell">◉</span>
-              @if (data.unreadNotificationCount()) {
-                <span class="notice-count">{{ data.unreadNotificationCount() }}</span>
+            <div class="notification-anchor">
+              <button class="icon-btn" type="button" title="Notifications" aria-label="Notifications"
+                aria-haspopup="dialog" aria-controls="notification-panel"
+                [attr.aria-expanded]="notificationsOpen()" (click)="toggleNotifications()">
+                <svg class="bell" viewBox="0 0 24 24" aria-hidden="true">
+                  <path d="M18 9a6 6 0 0 0-12 0c0 7-3 7-3 9h18c0-2-3-2-3-9"></path>
+                  <path d="M10 21h4"></path>
+                </svg>
+                @if (data.unreadNotificationCount()) {
+                  <span class="notice-count">{{ data.unreadNotificationCount() }}</span>
+                }
+              </button>
+              @if (notificationsOpen()) {
+                <section class="notifications" id="notification-panel" role="dialog" aria-labelledby="notification-title">
+                  <header class="notifications-head">
+                    <div class="notifications-title">
+                      <strong id="notification-title">Notifications</strong>
+                      @if (data.unreadNotificationCount()) {
+                        <span class="unread-count">{{ data.unreadNotificationCount() }} unread</span>
+                      }
+                    </div>
+                    <div class="notifications-actions">
+                      @if (data.unreadNotificationCount()) {
+                        <button type="button" class="mark-read" (click)="markAllRead()">Mark all read</button>
+                      }
+                      <button type="button" class="close-notifications" aria-label="Close notifications"
+                        (click)="notificationsOpen.set(false)">×</button>
+                    </div>
+                  </header>
+                  @if (notificationError()) {
+                    <p class="notification-error" role="alert">{{ notificationError() }}</p>
+                  }
+                  <div class="notification-list">
+                    @for (notice of noticeItems(); track notice.id) {
+                      <button class="notice" type="button" [class.unread]="!notice.read"
+                        [attr.aria-label]="notice.title + ': ' + notice.description" (click)="openNotice(notice)">
+                        <span class="notice-dot" [class.unread]="!notice.read" aria-hidden="true"></span>
+                        <span class="notice-copy">
+                          <b>{{ notice.title }}</b>
+                          <span>{{ notice.description }}</span>
+                        </span>
+                        <span class="notice-arrow" aria-hidden="true">›</span>
+                      </button>
+                    } @empty {
+                      <div class="notice-empty">
+                        <strong>You’re all caught up</strong>
+                        <span>No upcoming deadlines or recent project updates.</span>
+                      </div>
+                    }
+                  </div>
+                </section>
               }
-            </button>
+            </div>
             <button class="icon-btn" title="Toggle theme" [attr.aria-label]="theme.isDark() ? 'Use light mode' : 'Use dark mode'" (click)="theme.toggle()">{{ theme.isDark() ? '☀' : '☾' }}</button>
             @if (user()?.photoUrl) {
               <a routerLink="/profile" class="profile-link" title="Profile settings"><img class="avatar-sm" [src]="user()?.photoUrl" alt="Profile" /></a>
             } @else {
               <a routerLink="/profile" class="avatar-sm profile-link" title="Profile settings">{{ initials() }}</a>
-            }
-            @if (notificationsOpen()) {
-              <div class="notifications">
-                <div class="notifications-head">
-                  <strong>Notifications</strong>
-                  <div class="notifications-actions">
-                    @if (data.unreadNotificationCount()) {
-                      <button type="button" class="mark-read" (click)="markAllRead()">Mark all read</button>
-                    }
-                    <button type="button" aria-label="Close notifications" (click)="notificationsOpen.set(false)">×</button>
-                  </div>
-                </div>
-                @for (notice of noticeItems(); track notice.id) {
-                  <button class="notice" type="button" [class.unread]="!notice.read" (click)="openNotice(notice)">
-                    <b>{{ notice.title }}</b><span>{{ notice.description }}</span>
-                  </button>
-                } @empty {
-                  <div class="notice empty-notice"><b>You’re all caught up</b><span>No upcoming deadlines or recent project updates.</span></div>
-                }
-              </div>
             }
           </div>
         </header>
@@ -627,7 +654,15 @@ type SidebarGroup = { label: string; items: SidebarItem[] };
       background: var(--surface);
     }
 
-    .bell { line-height: 1; }
+    .bell {
+      width: 18px;
+      height: 18px;
+      fill: none;
+      stroke: currentColor;
+      stroke-width: 1.75;
+      stroke-linecap: round;
+      stroke-linejoin: round;
+    }
 
     .notice-count {
       position: absolute;
@@ -649,63 +684,106 @@ type SidebarGroup = { label: string; items: SidebarItem[] };
 
     .top-actions .profile-link { display: grid; }
 
+    .notification-anchor {
+      position: relative;
+      display: flex;
+      align-items: center;
+    }
+
     .notifications {
       position: absolute;
+      top: calc(100% + .65rem);
       right: 0;
-      top: calc(100% + 14px);
-      width: 330px;
-      overflow: hidden;
-      background: var(--surface);
-      border: 1px solid var(--line-strong);
-      border-radius: 14px;
-      box-shadow: 0 30px 60px -30px rgba(25,28,20,.65);
       z-index: 1000;
+      display: flex;
+      flex-direction: column;
+      width: min(360px, calc(100vw - 2rem));
+      max-height: min(520px, calc(100vh - 88px));
+      overflow: hidden;
+      border: 1px solid var(--border);
+      border-radius: 14px;
+      background: var(--surface);
+      box-shadow: var(--shadow-lift);
     }
 
     .notifications-head {
       display: flex;
       align-items: center;
       justify-content: space-between;
-      padding: .7rem .85rem;
-      background: var(--surface-2);
+      gap: .75rem;
+      padding: .85rem 1rem;
       border-bottom: 1px solid var(--border);
+      background: var(--surface);
     }
 
-    .notifications-head strong {
-      font-family: var(--font-mono);
-      font-size: .58rem;
-      font-weight: 500;
-      letter-spacing: .16em;
-      text-transform: uppercase;
-      color: var(--muted);
+    .notifications-title {
+      display: flex;
+      align-items: center;
+      gap: .55rem;
+      min-width: 0;
+    }
+
+    .notifications-title strong {
+      color: var(--text);
+      font-size: .95rem;
+      font-weight: 700;
+    }
+
+    .unread-count {
+      flex: 0 0 auto;
+      padding: .18rem .45rem;
+      border-radius: 999px;
+      background: var(--accent-soft);
+      color: var(--accent);
+      font-size: .68rem;
+      font-weight: 600;
+    }
+
+    .notifications-actions {
+      display: flex;
+      align-items: center;
+      gap: .5rem;
     }
 
     .notifications-head button {
+      display: grid;
+      place-items: center;
+      min-width: 30px;
+      min-height: 30px;
       border: 0;
+      border-radius: 8px;
       background: transparent;
       color: var(--muted);
-      font-size: 1rem;
-      line-height: 1;
       cursor: pointer;
     }
-    .notifications-actions { display:flex; align-items:center; gap:.55rem; }
+
+    .notifications-head button:hover { background: var(--hover); color: var(--text); }
+
     .notifications-head .mark-read {
-      padding:0;
-      color:var(--accent);
-      font:inherit;
-      font-size:.68rem;
-      font-weight:700;
+      padding: 0 .45rem;
+      color: var(--accent);
+      font: inherit;
+      font-size: .75rem;
+      font-weight: 600;
+      white-space: nowrap;
+    }
+
+    .notification-list {
+      overflow: auto;
+      overscroll-behavior: contain;
     }
 
     .notice {
-      display: flex;
-      flex-direction: column;
-      gap: .15rem;
+      display: grid;
+      grid-template-columns: 8px minmax(0, 1fr) auto;
+      align-items: start;
+      gap: .7rem;
       width: 100%;
-      padding: .65rem .85rem;
+      padding: .85rem 1rem;
       border: 0;
       border-bottom: 1px solid var(--border);
-      background: transparent;
+      border-radius: 0 !important;
+      background: var(--surface);
       color: var(--text);
       text-align: left;
       cursor: pointer;
@@ -714,9 +792,61 @@ type SidebarGroup = { label: string; items: SidebarItem[] };
     .notice:last-child { border-bottom: 0; }
     .notice:hover { background: var(--hover); }
     .notice.unread { background: var(--accent-soft); }
-    .notice b { font-size: .78rem; font-weight: 600; }
-    .notice span { font-size: .72rem; color: var(--muted); }
-    .empty-notice { cursor: default; }
+
+    .notice-dot {
+      width: 8px;
+      height: 8px;
+      margin-top: .35rem;
+      border: 1px solid var(--line-strong);
+      border-radius: 50%;
+      background: transparent;
+    }
+
+    .notice-dot.unread { border-color: var(--accent); background: var(--accent); }
+
+    .notice-copy {
+      display: grid;
+      min-width: 0;
+      gap: .2rem;
+      text-align: left;
+    }
+
+    .notice-copy b {
+      color: var(--text);
+      font-size: .84rem;
+      font-weight: 600;
+      line-height: 1.35;
+    }
+
+    .notice-copy span {
+      color: var(--muted);
+      font-size: .76rem;
+      line-height: 1.45;
+      overflow-wrap: anywhere;
+    }
+
+    .notice-arrow { color: var(--muted); font-size: 1rem; line-height: 1.2; }
+
+    .notice-empty {
+      display: grid;
+      justify-items: center;
+      gap: .35rem;
+      padding: 2rem 1.25rem;
+      color: var(--text);
+      text-align: center;
+    }
+
+    .notice-empty span { color: var(--muted); font-size: .78rem; }
+
+    .notification-error {
+      margin: .75rem 1rem 0;
+      padding: .55rem .7rem;
+      border: 1px solid var(--danger);
+      border-radius: 8px;
+      background: var(--danger-soft);
+      color: var(--danger);
+      font-size: .75rem;
+    }
 
     .content {
       flex: 1;
@@ -782,7 +912,13 @@ type SidebarGroup = { label: string; items: SidebarItem[] };
 
       .search { max-width: none; }
       .top-actions .avatar-sm { display: none; }
-      .notifications { width: min(330px, calc(100vw - 20px)); }
+      .notification-anchor .notifications {
+        position: fixed;
+        top: 64px;
+        right: 12px;
+        width: min(360px, calc(100vw - 24px));
+        max-height: calc(100vh - 76px);
+      }
       .content { padding: 1.05rem 1rem 2rem; }
     }
 
@@ -831,6 +967,7 @@ export class ShellComponent {
   readonly theme = inject(ThemeService);
   readonly mobileMenu = signal(false);
   readonly notificationsOpen = signal(false);
+  readonly notificationError = signal('');
   user = this.auth.user;
   searchQuery = '';
   readonly today = new Date().toLocaleDateString('en-US', { month: 'short', day: '2-digit', year: 'numeric' });
@@ -1169,26 +1306,38 @@ export class ShellComponent {
   }
 
   async openNotice(notice: { route: string; notificationId: string; queryParams?: Record<string, string> }): Promise<void> {
+    this.notificationError.set('');
     if (notice.notificationId) {
       try {
         await this.data.markNotificationRead(notice.notificationId);
       } catch (error) {
         console.error('Unable to mark the notification as read.', error);
+        this.notificationError.set('Could not update this notification. Check your connection and try again.');
+        return;
       }
     }
     this.openSearchResult(notice.route, notice.queryParams);
   }
 
   async markAllRead(): Promise<void> {
+    this.notificationError.set('');
     try {
       await this.data.markAllNotificationsRead();
     } catch (error) {
       console.error('Unable to mark notifications as read.', error);
+      this.notificationError.set('Could not update notifications. Check your connection and try again.');
     }
+  }
+
+  closeNotificationsOnOutside(event: MouseEvent): void {
+    const target = event.target;
+    if (target instanceof Element && target.closest('.notification-anchor')) return;
+    this.notificationsOpen.set(false);
   }
 
   toggleNotifications(): void {
     this.searchResults.set([]);
+    this.notificationError.set('');
     this.notificationsOpen.update(open => !open);
   }
 }
